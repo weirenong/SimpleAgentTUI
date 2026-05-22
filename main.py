@@ -40,6 +40,8 @@ from prompt_toolkit.layout.containers import HSplit
 from prompt_toolkit.layout import Layout
 from prompt_toolkit.widgets import CheckboxList, RadioList, Dialog, Button, Label, Box
 from prompt_toolkit.styles import Style
+from prompt_toolkit.keys import Keys
+from prompt_toolkit.filters import has_focus
 
 from ollama import OllamaClient, OllamaConfig
 from utils import VectorMemoryIndex, vectorise_text
@@ -543,6 +545,7 @@ class SimpleAgentTUI(TuiFormatter):
         self.last_visible_reply: str = ""
         self.format_agent_replies: bool = bool(self.config.get("format_agent_replies", True))
         self.is_streaming_response: bool = False
+        self.cancel_streaming_response: bool = False
         self.loading_active: bool = False
         self.loading_thread: threading.Thread | None = None
         self.loading_lock = threading.Lock()
@@ -565,28 +568,56 @@ class SimpleAgentTUI(TuiFormatter):
         def _(event):
             event.current_buffer.validate_and_handle()
 
-        # Some modern terminals encode Shift+Enter using CSI-u style escape
-        # sequences. prompt_toolkit does not expose a portable "s-enter" key name,
-        # so bind the common raw sequences directly.
-        @self.key_bindings.add("escape", "[", "1", "3", ";", "2", "u", eager=True)
+        @self.key_bindings.add("c-j")
         def _(event):
             event.current_buffer.insert_text("\n")
 
-        @self.key_bindings.add("escape", "[", "2", "7", ";", "2", ";", "1", "3", "~", eager=True)
-        def _(event):
-            event.current_buffer.insert_text("\n")
+        @self.key_bindings.add("escape", eager=True)
+        def handle_escape(event):
+            buffer = event.current_buffer
 
-        # Fallback for terminals that do not send a distinct Shift+Enter.
-        @self.key_bindings.add("escape", "enter")
-        def _(event):
-            event.current_buffer.insert_text("\n")
+            # ONLY cancel OR clear, never both systems fighting
+            if self.is_streaming_response:
+                self.cancel_streaming_response = True
+                event.app.invalidate()
+                run_in_terminal(lambda: self.print_error("Generation cancelled."))
+                return
 
-        @self.key_bindings.add("escape")
-        def clear_slash_command(event) -> None:
-            buffer = event.app.current_buffer
             if buffer.text.lstrip().startswith("/"):
                 buffer.text = ""
                 buffer.cursor_position = 0
+                return
+
+            return
+
+        @self.key_bindings.add("f1")
+        def cycle_personas(event) -> None:
+            persona_names = list(self.personas.keys())
+
+            if not persona_names:
+                return
+
+            try:
+                current_index = persona_names.index(self.active_persona)
+            except ValueError:
+                current_index = 0
+
+            next_index = (current_index + 1) % len(persona_names)
+            next_persona = persona_names[next_index]
+
+            self.set_active_persona(next_persona)
+
+            # Refresh toolbar / UI
+            event.app.invalidate()
+            self.cancel_streaming_response = True
+
+            # Optional little status print
+            run_in_terminal(
+                lambda: self.print_info(
+                    f"Switched persona → {next_persona} "
+                    f"[workflow: {self.persona_workflows.get(next_persona, DEFAULT_WORKFLOW_NAME)}]"
+                )
+            )
 
         self.session = PromptSession(
             completer=SlashCommandCompleter(lambda: self.workspace_dir),
@@ -652,7 +683,7 @@ class SimpleAgentTUI(TuiFormatter):
         self.print_info(f"Model: {self.model}{self.format_num_context(self.model_num_context)}")
         self.print_info(f"Embedding: {self.embedding_model}{self.format_num_context(self.embedding_model_num_context)}")
         self.print_info(f"Vision: {self.vision_model}{self.format_num_context(self.vision_model_num_context)}")
-        self.print_dim("Type /help for commands. F1 to collapse/expand thinking. Type /exit to quit.\n")
+        self.print_dim("Type /help for commands. Type /exit to quit.\n")
         self.print_info(message)
         self.print_dim("Saved to config.json.")
         self.print_dim("Session history, memory, attachments, web context, and screen cleared.")
@@ -984,9 +1015,16 @@ class SimpleAgentTUI(TuiFormatter):
                     break
                 continue
 
-            with patch_stdout(raw=True):
-                self.refresh_changed_attachments_before_prompt()
-                self.chat(user_input)
+            try:
+                with patch_stdout(raw=True):
+                    self.refresh_changed_attachments_before_prompt()
+                    self.chat(user_input)
+            except KeyboardInterrupt:
+                print()
+                self.print_dim("Cancelled.")
+                self.is_streaming_response = False
+                self.cancel_streaming_response = False
+                self.stop_loading_toolbar()
 
         self.print_dim("\nGoodbye. Keep building.\n")
 
@@ -2366,7 +2404,7 @@ class SimpleAgentTUI(TuiFormatter):
         except OSError:
             return
 
-        toolbar_text = f"■ {text}"
+        toolbar_text = f"■ Press Ctrl+C to Cancel. {text}"
         clipped = self.clip_text(toolbar_text, width - 1)
 
         sys.stdout.write("\0337")
@@ -2428,7 +2466,8 @@ class SimpleAgentTUI(TuiFormatter):
         raw_responses = []
         
         # Check if this is a Pollinations model
-        if self.model in self.pollinations_client.list_models_whitelisted():
+        _model_name = self.model.removeprefix("pollinations/")
+        if _model_name in self.pollinations_client.list_models_whitelisted():
             # Check if Pollinations API key is configured
             pollinations_configured = bool(os.getenv("POLLINATIONS_API_KEY") or self.config.get("pollinations_api_key"))
             
@@ -2437,12 +2476,16 @@ class SimpleAgentTUI(TuiFormatter):
                 raise Exception("Pollinations API key not configured")
             
             try:
+                cancel_event = threading.Event()
+                self.pollinations_client._stream_cancel_event = cancel_event
+
                 # Capture the raw stream from Pollinations
                 raw_response_stream = self.pollinations_client.chat_completions(
                     messages=chat_messages,
-                    model=self.model,
+                    model=_model_name,  # ← also use the stripped name here
                     stream=True,
-                    thinking=True,  # Enable thinking for Pollinations models
+                    thinking=True,
+                    cancel_event=cancel_event,
                 )
             except Exception as e:
                 # If Pollinations API fails, we should not fall back to Ollama for Pollinations models
@@ -2458,7 +2501,8 @@ class SimpleAgentTUI(TuiFormatter):
             )
 
         # Determine which client to use based on model type
-        if self.model in self.pollinations_client.list_models_whitelisted():
+        _model_name = self.model.removeprefix("pollinations/")
+        if _model_name in self.pollinations_client.list_models_whitelisted():
             # For Pollinations models, we need to handle the JSON response format properly
             def normalize_pollinations_stream(stream):
                 full_response = ""
@@ -2502,113 +2546,120 @@ class SimpleAgentTUI(TuiFormatter):
                         yield chunk
             
             normalized_response_stream = normalize_ollama_stream(response_stream)
-        
+
+        self.cancel_streaming_response = False
         self.is_streaming_response = True
 
-        for chunk in normalized_response_stream:
-            if not chunk:
-                continue
-
-            pending += chunk
-
-            while pending:
-                lower_pending = pending.lower()
-
-                if in_thinking:
-                    end_index = lower_pending.find(STREAM_THINK_END)
-
-                    if end_index == -1:
-                        thinking_text += pending
-                        pending = ""
-                        break
-
-                    thinking_fragment = pending[:end_index]
-                    thinking_text += thinking_fragment
-                    pending = pending[end_index + len(STREAM_THINK_END):]
-                    in_thinking = False
+        try:
+            for chunk in normalized_response_stream:
+                if self.cancel_streaming_response:
+                    break
+                if not chunk:
                     continue
 
-                start_index = lower_pending.find(STREAM_THINK_START)
+                pending += chunk
 
-                if start_index == -1:
-                    if not thinking_started and not maybe_thinking_prefix:
-                        stripped_pending = pending.lstrip()
-                        leading_whitespace_length = len(pending) - len(stripped_pending)
+                while pending:
+                    lower_pending = pending.lower()
 
-                        if not stripped_pending:
+                    if in_thinking:
+                        end_index = lower_pending.find(STREAM_THINK_END)
+
+                        if end_index == -1:
+                            thinking_text += pending
+                            pending = ""
                             break
 
-                        if STREAM_THINK_START.startswith(stripped_pending.lower()):
-                            maybe_thinking_prefix = True
+                        thinking_fragment = pending[:end_index]
+                        thinking_text += thinking_fragment
+                        pending = pending[end_index + len(STREAM_THINK_END):]
+                        in_thinking = False
+                        continue
+
+                    start_index = lower_pending.find(STREAM_THINK_START)
+
+                    if start_index == -1:
+                        if not thinking_started and not maybe_thinking_prefix:
+                            stripped_pending = pending.lstrip()
+                            leading_whitespace_length = len(pending) - len(stripped_pending)
+
+                            if not stripped_pending:
+                                break
+
+                            if STREAM_THINK_START.startswith(stripped_pending.lower()):
+                                maybe_thinking_prefix = True
+                                break
+
+                            visible_text = pending
+                            self.print_streaming_reply_text(visible_text)
+                            reply_text += visible_text
+                            pending = ""
                             break
 
-                        visible_text = pending
+                        keep_length = len(STREAM_THINK_START) - 1
+
+                        if len(pending) <= keep_length:
+                            break
+
+                        visible_text = pending[:-keep_length]
                         self.print_streaming_reply_text(visible_text)
                         reply_text += visible_text
-                        pending = ""
+                        pending = pending[-keep_length:]
                         break
 
-                    keep_length = len(STREAM_THINK_START) - 1
+                    visible_text = pending[:start_index]
 
-                    if len(pending) <= keep_length:
-                        break
+                    if visible_text:
+                        self.print_streaming_reply_text(visible_text)
+                        reply_text += visible_text
 
-                    visible_text = pending[:-keep_length]
-                    self.print_streaming_reply_text(visible_text)
-                    reply_text += visible_text
-                    pending = pending[-keep_length:]
-                    break
+                    if not thinking_started:
+                        thinking_started = True
 
-                visible_text = pending[:start_index]
+                    pending = pending[start_index + len(STREAM_THINK_START):]
+                    maybe_thinking_prefix = False
+                    in_thinking = True
 
-                if visible_text:
-                    self.print_streaming_reply_text(visible_text)
-                    reply_text += visible_text
+            if pending:
+                if in_thinking:
+                    thinking_text += pending
+                else:
+                    self.print_streaming_reply_text(pending)
+                    reply_text += pending
+                    pending = ""
 
-                if not thinking_started:
-                    thinking_started = True
+            thinking = self.normalise_thinking_text(thinking_text)
+            visible_reply = reply_text.strip()
 
-                pending = pending[start_index + len(STREAM_THINK_START):]
-                maybe_thinking_prefix = False
-                in_thinking = True
+            if thinking_started and not self.streaming_thinking_closed:
+                self.finish_streaming_thinking_display(thinking_text)
 
-        if pending:
-            if in_thinking:
-                thinking_text += pending
+            if thinking:
+                self.last_thinking = thinking
+                self.last_visible_reply = visible_reply
             else:
-                self.print_streaming_reply_text(pending)
-                reply_text += pending
-                pending = ""
+                self.last_thinking = ""
+                self.last_visible_reply = visible_reply
 
-        thinking = self.normalise_thinking_text(thinking_text)
-        visible_reply = reply_text.strip()
+            if thinking_started and not self.streaming_thinking_closed:
+                self.streaming_thinking_line_count = 0
+                self.streaming_thinking_last_block = ""
+                self.streaming_thinking_closed = True
 
-        if thinking_started and not self.streaming_thinking_closed:
-            self.finish_streaming_thinking_display(thinking_text)
+            self.stop_loading_toolbar()
+            self.flush_streaming_reply_buffer()
+            self.is_streaming_response = False
+            self.cancel_streaming_response = False
+            print()
+            print()
 
-        if thinking:
-            self.last_thinking = thinking
-            self.last_visible_reply = visible_reply
-        else:
-            self.last_thinking = ""
-            self.last_visible_reply = visible_reply
+            # Store raw responses for debugging - this now contains the complete response
+            self.raw_model_responses = raw_responses
 
-        if thinking_started and not self.streaming_thinking_closed:
-            self.streaming_thinking_line_count = 0
-            self.streaming_thinking_last_block = ""
-            self.streaming_thinking_closed = True
-
-        self.stop_loading_toolbar()
-        self.flush_streaming_reply_buffer()
-        self.is_streaming_response = False
-        print()
-        print()
-
-        # Store raw responses for debugging - this now contains the complete response
-        self.raw_model_responses = raw_responses
-        
-        # Return the complete response
-        return f"{STREAM_THINK_START}{thinking_text}{STREAM_THINK_END}{reply_text}".strip()
+            # Return the complete response
+            return f"{STREAM_THINK_START}{thinking_text}{STREAM_THINK_END}{reply_text}".strip()
+        except KeyboardInterrupt:
+            self.cancel_streaming_response = True
 
 
     def compact_thinking_text(self, thinking: str) -> str:
@@ -2895,7 +2946,7 @@ class SimpleAgentTUI(TuiFormatter):
                 self.print_info(f"Model: {self.model}{self.format_num_context(self.model_num_context)}")
                 self.print_info(f"Embedding: {self.embedding_model}{self.format_num_context(self.embedding_model_num_context)}")
                 self.print_info(f"Vision: {self.vision_model}{self.format_num_context(self.vision_model_num_context)}")
-                self.print_dim("Type /help for commands. F1 to collapse/expand thinking. Type /exit to quit.\n")
+                self.print_dim("Type /help for commands. Type /exit to quit.\n")
                 self.print_info("Session history, memory, attachments, web context, and screen cleared.")
                 print()
 
@@ -3712,8 +3763,8 @@ class SimpleAgentTUI(TuiFormatter):
             )
         )
         toolbar_lines.append(
-            f"<ansiblue> @ persona: {active_persona.lower()} + workflow: {active_workflow.lower()} </ansiblue> "
-            f"<ansigray>■ {self.escape_toolbar_html(self.model)} ■ type / for commands</ansigray>"
+            f"<ansiblue> Press F1 to switch > Persona: {active_persona.lower()} + workflow: {active_workflow.lower()} </ansiblue>"
+            f"<ansigray> ■ {self.escape_toolbar_html(self.model)}</ansigray>"
         )
         return HTML("\n".join(toolbar_lines))
 

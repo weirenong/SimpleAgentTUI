@@ -19,6 +19,7 @@ class PollinationsClient:
     def __init__(self, config: PollinationsConfig):
         self.config = config
         self.session = requests.Session()
+        self._stream_cancel_event: threading.Event | None = None
         if config.api_key:
             self.session.headers.update({
                 "Authorization": f"Bearer {config.api_key}"
@@ -31,6 +32,11 @@ class PollinationsClient:
             self.session.headers.update({
                 "Client-ID": config.client_id
             })
+
+    def cancel_stream(self) -> None:
+        """Signal the active stream to abort."""
+        if self._stream_cancel_event:
+            self._stream_cancel_event.set()
 
     def set_api_key(self, api_key: str) -> None:
         """Update the API key on the existing session."""
@@ -47,6 +53,7 @@ class PollinationsClient:
             max_tokens: int = 1000,
             stream: bool = True,
             thinking: bool = True,
+            cancel_event: threading.Event | None = None,
     ):
         """Generate text using chat completions"""
         url = f"{self.config.base_url}/v1/chat/completions"
@@ -70,7 +77,7 @@ class PollinationsClient:
 
         if stream:
             response.raise_for_status()
-            return self._stream_chat_chunks(response)
+            return self._stream_chat_chunks(response, cancel_event=cancel_event)
 
         try:
             response.raise_for_status()
@@ -85,13 +92,16 @@ class PollinationsClient:
         except requests.exceptions.RequestException as e:
             raise Exception(f"Pollinations API request failed: {e}")
 
-    def _stream_chat_chunks(self, response):
+    def _stream_chat_chunks(self, response, cancel_event: threading.Event | None = None):
         """Yield streaming chunks from Pollinations API."""
-
         full_response = ""
-        
         try:
             for line in response.iter_lines(decode_unicode=True):
+
+                if cancel_event and cancel_event.is_set():
+                    response.close()  # ← closes the socket, stops server-side generation
+                    break
+
                 if not line:
                     continue
 
