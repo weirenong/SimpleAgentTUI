@@ -47,7 +47,7 @@ from pollinations import PollinationsClient, PollinationsConfig
 
 from PIL import Image, ImageGrab
 
-VERSION = "0.2.8"
+VERSION = "0.2.9"
 APP_NAME = "SimpleAgent"
 DEFAULT_MODEL = "pollinations/qwen-coder"
 DEFAULT_EMBEDDING_MODEL = "pollinations/openai-3-small"
@@ -60,7 +60,7 @@ MAX_RELEVANT_WEB_ITEMS = 8
 MAX_ATTACH_COMPLETION_CANDIDATES = 80
 MAX_ATTACHMENT_CONTEXT_TOKEN_RATIO = 0.40
 MIN_ATTACHMENT_CONTEXT_TOKENS = 1_500
-MAX_ATTACHMENT_CONTEXT_TOKENS = 6_000
+MAX_ATTACHMENT_CONTEXT_TOKENS = 120_000
 RESERVED_RESPONSE_TOKENS = 1_500
 
 CONFIG_DIR = Path.home() / ".simpleagent"
