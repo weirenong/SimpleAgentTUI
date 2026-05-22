@@ -3586,7 +3586,7 @@ class SimpleAgentTUI(TuiFormatter):
                 print(f"  ollama/{model}{self.format_num_context(num_context)}{marker_text}")
         
         if pollinations_models:
-            print(self.bold("Pollinations models:"))
+            print(self.bold("Pollinations models, https://enter.pollinations.ai/#models:"))
             for model in pollinations_models:
                 markers = []
                 if model == self.model:

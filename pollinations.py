@@ -70,6 +70,10 @@ class PollinationsClient:
             } if thinking else None,
         }
 
+        # Only inject reasoning variables if the model belongs to a reasoning family
+        if "mistral-4" in model:
+            payload["reasoning_effort"] = "high"
+
         # Remove None values from payload
         payload = {k: v for k, v in payload.items() if v is not None}
 
@@ -233,7 +237,7 @@ class PollinationsClient:
 
     def list_models_whitelisted(self) -> List[str]:
         """Return curated list of whitelisted models"""
-        return ["mistral", "qwen-coder", "openai-3-small"]
+        return ["nova-fast", "qwen-coder", "qwen-coder-large", "mistral", "mistral-4", "nova", "openai", "claude-fast", "openai-3-small"]
 
     def get_account_profile(self) -> Dict[str, Any]:
         """Get user account profile"""
