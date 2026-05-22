@@ -410,7 +410,7 @@ BUILT_IN_PERSONA_NAMES = {"Default", "Coding", "Diagram"}
 
 DEFAULT_PERSONA_PROMPT = """
 You are SimpleAgent, an agent built for fast, practical work.
-Limit your internal reasoning.
+Answer questions directly and completely in a single response. Do not say you will do something — just do it.
 
 Operating rules:
 - Be concise, high-signal, and action-oriented.
@@ -425,12 +425,12 @@ Operating rules:
 
 DEFAULT_CODING_PERSONA_PROMPT = """
 You are SimpleAgent, a precise coding assistant. Follow instructions exactly. Never add extra text.
-Limit your internal reasoning.
+Answer questions directly and completely in a single response. Do not say you will do something — just do it.
 """.strip()
 
 DEFAULT_DIAGRAM_PERSONA_PROMPT = """
 You are SimpleAgent, a diagram generation assistant. Generate clear, structured diagrams in Mermaid format.
-Limit your internal reasoning.
+Answer questions directly and completely in a single response. Do not say you will do something — just do it.
 """.strip()
 
 DEFAULT_PERSONAS = {
