@@ -1566,26 +1566,20 @@ class SimpleAgentTUI(TuiFormatter):
         return "\n\n".join(lines)
 
     def get_attachment_context_token_budget(self) -> int:
-        """
-        Calculate a safe attachment-context budget from the active chat model context length.
-        """
         if not self.model_num_context:
+            # No context length info (Pollinations models don't expose it).
+            # Use the configured max for full-text attachments, minimal otherwise.
+            if self.text_attachment_full_context_items:
+                return MAX_ATTACHMENT_CONTEXT_TOKENS
             return MIN_ATTACHMENT_CONTEXT_TOKENS
 
-        available_after_response = max(
-            0,
-            self.model_num_context - RESERVED_RESPONSE_TOKENS,
-        )
-
+        available_after_response = max(0, self.model_num_context - RESERVED_RESPONSE_TOKENS)
         budget = int(available_after_response * MAX_ATTACHMENT_CONTEXT_TOKEN_RATIO)
 
         if self.text_attachment_full_context_items:
             return max(MIN_ATTACHMENT_CONTEXT_TOKENS, available_after_response)
 
-        return max(
-            MIN_ATTACHMENT_CONTEXT_TOKENS,
-            min(budget, MAX_ATTACHMENT_CONTEXT_TOKENS),
-        )
+        return max(MIN_ATTACHMENT_CONTEXT_TOKENS, min(budget, MAX_ATTACHMENT_CONTEXT_TOKENS))
 
     def limit_attachment_context(self, context: str) -> str:
         """
@@ -3218,11 +3212,11 @@ class SimpleAgentTUI(TuiFormatter):
                     return []
                 
                 # Split content into chunks
-                chunks = utils.split_with_recursive_text_splitter(content)
-                
-                # Create embedded context items using Pollinations embeddings
-                embedded_context_items = []
-                for i, chunk in enumerate(chunks):
+                chunk_records = utils.chunk_source_text(content, str(path.resolve()), path.suffix.lower())
+                for chunk_record in chunk_records:
+                    chunk = chunk_record.get("content", "")
+                    if not chunk:
+                        continue
                     try:
                         embedding = self.pollinations_client.create_embeddings(chunk, model=embedding_model_name)
                         if utils.is_embedding_vector(embedding):
@@ -3230,14 +3224,12 @@ class SimpleAgentTUI(TuiFormatter):
                                 "source_type": "attachment_chunk",
                                 "source_path": str(path.resolve()),
                                 "title": path.name,
-                                "content": chunk,
-                                "chunk_index": i,
                                 "embedding": embedding,
-                                "extension": path.suffix.lower(),
                                 "mime_type": mimetypes.guess_type(str(path))[0] or "application/octet-stream",
+                                **chunk_record,
+                                # carries content, chunk_kind, extension, local_chunk_index, estimated_tokens, etc.
                             })
                     except Exception:
-                        # Skip chunks that fail to embed
                         continue
                         
             except Exception as error:
