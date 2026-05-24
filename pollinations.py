@@ -238,7 +238,7 @@ class PollinationsClient:
 
     def list_models_whitelisted(self) -> List[str]:
         """Return curated list of whitelisted models"""
-        return ["nova-fast", "qwen-coder", "qwen-coder-large", "mistral", "mistral-4", "nova", "openai", "claude-fast", "openai-3-small"]
+        return ["nova-fast", "qwen-coder", "qwen-coder-large", "mistral", "mistral-4", "nova", "deepseek", "openai", "claude-fast", "openai-3-small"]
 
     def get_account_profile(self) -> Dict[str, Any]:
         """Get user account profile"""

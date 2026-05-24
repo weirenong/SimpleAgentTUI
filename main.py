@@ -3562,7 +3562,7 @@ class SimpleAgentTUI(TuiFormatter):
             ollama_models = self.client.list_models()
         except Exception as exc:
             self.print_dim(f"Could not list Ollama models: {exc}")
-        
+
         # Show Pollinations models
         pollinations_models = self.pollinations_client.list_models_whitelisted()
         
@@ -3584,7 +3584,7 @@ class SimpleAgentTUI(TuiFormatter):
                 marker_text = f" * [{' / '.join(markers)}]" if markers else ""
                 num_context = self.get_ollama_model_num_context(model)
                 print(f"  ollama/{model}{self.format_num_context(num_context)}{marker_text}")
-        
+        print()
         if pollinations_models:
             print(self.bold("Pollinations models, https://enter.pollinations.ai/#models:"))
             for model in pollinations_models:
