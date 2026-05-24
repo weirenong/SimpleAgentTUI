@@ -619,10 +619,6 @@ class SimpleAgentTUI(TuiFormatter):
                 )
             )
 
-        @self.key_bindings.add(Keys.ShiftEnter)
-        def shift_enter(event):
-            event.current_buffer.insert_text('\n')
-
         self.session = PromptSession(
             completer=SlashCommandCompleter(lambda: self.workspace_dir),
             complete_while_typing=True,
@@ -687,7 +683,7 @@ class SimpleAgentTUI(TuiFormatter):
         self.print_info(f"Model: {self.model}{self.format_num_context(self.model_num_context)}")
         self.print_info(f"Embedding: {self.embedding_model}{self.format_num_context(self.embedding_model_num_context)}")
         self.print_info(f"Vision: {self.vision_model}{self.format_num_context(self.vision_model_num_context)}")
-        self.print_dim("Type /help for commands. Type /exit to quit.\n")
+        self.print_dim("Type /help for commands. Type /exit to quit. Press ctrl-j for new line.\n")
         self.print_info(message)
         self.print_dim("Saved to config.json.")
         self.print_dim("Session history, memory, attachments, web context, and screen cleared.")
@@ -997,7 +993,7 @@ class SimpleAgentTUI(TuiFormatter):
         self.print_info(f"Model: {self.model}{self.format_num_context(self.model_num_context)}")
         self.print_info(f"Embedding: {self.embedding_model}{self.format_num_context(self.embedding_model_num_context)}")
         self.print_info(f"Vision: {self.vision_model}{self.format_num_context(self.vision_model_num_context)}")
-        self.print_dim("Type /help for commands. Type /exit to quit.\n")
+        self.print_dim("Type /help for commands. Type /exit to quit. Press ctrl-j for new line.\n")
 
         while True:
             try:
@@ -2950,7 +2946,7 @@ class SimpleAgentTUI(TuiFormatter):
                 self.print_info(f"Model: {self.model}{self.format_num_context(self.model_num_context)}")
                 self.print_info(f"Embedding: {self.embedding_model}{self.format_num_context(self.embedding_model_num_context)}")
                 self.print_info(f"Vision: {self.vision_model}{self.format_num_context(self.vision_model_num_context)}")
-                self.print_dim("Type /help for commands. Type /exit to quit.\n")
+                self.print_dim("Type /help for commands. Type /exit to quit. Press ctrl-j for new line.\n")
                 self.print_info("Session history, memory, attachments, web context, and screen cleared.")
                 print()
 
