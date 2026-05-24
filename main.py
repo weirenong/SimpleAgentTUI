@@ -31,7 +31,7 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.completion import Completer, Completion, CompleteEvent
 from prompt_toolkit.enums import EditingMode
 from prompt_toolkit.formatted_text import HTML
-from prompt_toolkit.key_binding import KeyBindings
+from prompt_toolkit.key_binding import KeyBindings, key_bindings
 from prompt_toolkit.shortcuts import CompleteStyle
 from prompt_toolkit.patch_stdout import patch_stdout
 from prompt_toolkit.application.run_in_terminal import run_in_terminal
@@ -618,6 +618,10 @@ class SimpleAgentTUI(TuiFormatter):
                     f"[workflow: {self.persona_workflows.get(next_persona, DEFAULT_WORKFLOW_NAME)}]"
                 )
             )
+
+        @self.key_bindings.add(Keys.ShiftEnter)
+        def shift_enter(event):
+            event.current_buffer.insert_text('\n')
 
         self.session = PromptSession(
             completer=SlashCommandCompleter(lambda: self.workspace_dir),
