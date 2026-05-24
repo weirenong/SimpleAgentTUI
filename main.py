@@ -690,13 +690,7 @@ class SimpleAgentTUI(TuiFormatter):
         print()
 
     def load_workspace_dir(self) -> Path:
-        configured_workspace = str(self.config.get("workspace") or "").strip()
-
-        if configured_workspace:
-            workspace_path = Path(configured_workspace).expanduser()
-            if workspace_path.exists() and workspace_path.is_dir():
-                return workspace_path.resolve()
-
+        # Always use the terminal's current working directory as workspace.
         return Path.cwd().resolve()
 
     def set_workspace_dir(self, workspace_path_text: str) -> bool:
